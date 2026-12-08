@@ -1057,16 +1057,6 @@ namespace nvrhi::d3d12
 
             m_CurrentComputeVolatileCBs = newVolatileCBs;
         }
-        else if (m_EnableAutomaticBarriers)
-        {
-            // Same binding sets as the previous dispatch or draw: their UAVs still need UAV barriers against it
-            // (back-to-back passes with one root signature and one binding set write and read the same UAVs).
-            for (IBindingSet* set : bindings)
-            {
-                if (set && set->getDesc() && checked_cast<BindingSet*>(set)->hasUavBindings)
-                    setResourceStatesForBindingSet(set);
-            }
-        }
 
         if (indirectParams && updateIndirectParams)
         {
@@ -1193,16 +1183,6 @@ namespace nvrhi::d3d12
             }
 
             m_CurrentGraphicsVolatileCBs = newVolatileCBs;
-        }
-        else if (m_EnableAutomaticBarriers)
-        {
-            // Same binding sets as the previous dispatch or draw: their UAVs still need UAV barriers against it
-            // (back-to-back passes with one root signature and one binding set write and read the same UAVs).
-            for (IBindingSet* set : bindings)
-            {
-                if (set && set->getDesc() && checked_cast<BindingSet*>(set)->hasUavBindings)
-                    setResourceStatesForBindingSet(set);
-            }
         }
 
         if (indirectParams && updateIndirectParams)

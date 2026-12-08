@@ -112,17 +112,6 @@ namespace nvrhi::vulkan
                     setResourceStatesForBindingSet(newBindings[i]);
             }
         }
-        else
-        {
-            // Same binding sets as the previous dispatch or draw: their UAVs still need UAV barriers against it.
-            for (size_t i = 0; i < newBindings.size(); i++)
-            {
-                if (newBindings[i]->getDesc() == nullptr) // Ignore bindless sets
-                    continue;
-                if (checked_cast<BindingSet const*>(newBindings[i])->hasUavBindings)
-                    setResourceStatesForBindingSet(newBindings[i]);
-            }
-        }
     }
 
     void CommandList::insertGraphicsResourceBarriers(const GraphicsState& state)
