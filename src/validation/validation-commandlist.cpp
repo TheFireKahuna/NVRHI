@@ -1207,6 +1207,45 @@ namespace nvrhi::validation
         m_CommandList->dispatchRays(args);
     }
 
+    void CommandListWrapper::dispatchRaysIndirect(uint32_t offsetBytes)
+    {
+        if (!requireOpenState())
+            return;
+
+        if (!requireType(CommandQueue::Compute, "dispatchRaysIndirect"))
+            return;
+
+        if (!m_RayTracingStateSet)
+        {
+            error("Ray tracing state is not set before a dispatchRaysIndirect call.\n"
+                "Note that setting graphics or compute state invalidates the ray tracing state.");
+            return;
+        }
+
+        if (!m_CurrentRayTracingState.indirectParams)
+        {
+            error("Indirect params buffer is not set before a dispatchRaysIndirect call.");
+            return;
+        }
+
+        if (!m_CurrentRayTracingState.indirectParams->getDesc().isDrawIndirectArgs)
+        {
+            error("The indirect params buffer of a dispatchRaysIndirect call was not created with isDrawIndirectArgs = true.");
+            return;
+        }
+
+        if ((offsetBytes & 3) != 0 || uint64_t(offsetBytes) + sizeof(rt::DispatchRaysIndirectArguments) > m_CurrentRayTracingState.indirectParams->getDesc().byteSize)
+        {
+            error("dispatchRaysIndirect: offsetBytes must be 4-byte aligned and leave room for rt::DispatchRaysIndirectArguments.");
+            return;
+        }
+
+        if (!validatePushConstants("ray tracing", "setRayTracingState"))
+            return;
+
+        m_CommandList->dispatchRaysIndirect(offsetBytes);
+    }
+
     void CommandListWrapper::compactBottomLevelAccelStructs()
     {
         if (!requireOpenState())

@@ -1571,6 +1571,34 @@ namespace nvrhi::vulkan
             args.width, args.height, args.depth);
     }
 
+    void CommandList::dispatchRaysIndirect(uint32_t offsetBytes)
+    {
+        assert(m_CurrentCmdBuf);
+
+        Buffer* indirectParams = checked_cast<Buffer*>(m_CurrentRayTracingState.indirectParams);
+        if (!indirectParams)
+        {
+            m_Context.error("dispatchRaysIndirect needs rt::State::indirectParams");
+            return;
+        }
+
+        updateRayTracingVolatileBuffers();
+
+        if (m_EnableAutomaticBarriers)
+            requireBufferState(indirectParams, ResourceStates::IndirectArgument);
+        commitBarriers();
+        m_CurrentCmdBuf->referencedResources.push_back(indirectParams);
+
+        // rt::DispatchRaysIndirectArguments: the dimensions follow a head that only DX12 uses.
+        ShaderTableState& shaderTableState = getShaderTableState(m_CurrentRayTracingState.shaderTable);
+        m_CurrentCmdBuf->cmdBuf.traceRaysIndirectKHR(
+            &shaderTableState.rayGen,
+            &shaderTableState.miss,
+            &shaderTableState.hitGroups,
+            &shaderTableState.callable,
+            indirectParams->deviceAddress + offsetBytes + rt::c_DispatchRaysIndirectDimensionsOffset);
+    }
+
     void CommandList::updateRayTracingVolatileBuffers()
     {
         if (m_AnyVolatileBufferWrites && m_CurrentRayTracingState.shaderTable)

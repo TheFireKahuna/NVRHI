@@ -3020,8 +3020,13 @@ namespace nvrhi
 
             BindingSetVector bindings;
 
+            // Arguments for dispatchRaysIndirect (layout: DispatchRaysIndirectArguments). Must be created with
+            // isDrawIndirectArgs = true.
+            IBuffer* indirectParams = nullptr;
+
             State& setShaderTable(IShaderTable* value) { shaderTable = value; return *this; }
             State& addBindingSet(IBindingSet* value) { bindings.push_back(value); return *this; }
+            State& setIndirectParams(IBuffer* value) { indirectParams = value; return *this; }
         };
 
         struct DispatchRaysArguments
@@ -3035,6 +3040,23 @@ namespace nvrhi
             constexpr DispatchRaysArguments& setDepth(uint32_t value) { depth = value; return *this; }
             constexpr DispatchRaysArguments& setDimensions(uint32_t w, uint32_t h = 1, uint32_t d = 1) { width = w; height = h; depth = d; return *this; }
         };
+
+        // GPU memory layout of the arguments dispatchRaysIndirect reads, the same for all graphics APIs.
+        // The first c_DispatchRaysIndirectDimensionsOffset bytes belong to the backend: on DX12 they hold the shader
+        // table's record ranges (the head of D3D12_DISPATCH_RAYS_DESC), which NVRHI writes there when they differ from
+        // what it last wrote at that buffer location, so with a cached shader table it writes them once. The
+        // application, or a shader, writes only width, height and depth (a producer pass can append to width).
+        // On Vulkan the dimensions are read at the same offset and the head is unused.
+        struct DispatchRaysIndirectArguments
+        {
+            uint32_t backendReserved[22] = {};
+            uint32_t width = 0;
+            uint32_t height = 1;
+            uint32_t depth = 1;
+            uint32_t padding = 0;
+        };
+        static constexpr uint32_t c_DispatchRaysIndirectDimensionsOffset = 88;
+        static_assert(sizeof(DispatchRaysIndirectArguments) == 104, "DispatchRaysIndirectArguments must match D3D12_DISPATCH_RAYS_DESC");
     }
 
     //////////////////////////////////////////////////////////////////////////
@@ -3580,6 +3602,14 @@ namespace nvrhi
         // - DX12: Maps to DispatchRays.
         // - Vulkan: Maps to vkCmdTraceRaysKHR.
         virtual void dispatchRays(const rt::DispatchRaysArguments& args) = 0;
+
+        // Launches ray generation threads with dimensions read from the indirect buffer specified in the prior call to
+        // setRayTracingState(...), at offsetBytes (4-byte aligned), laid out as rt::DispatchRaysIndirectArguments.
+        // - DX12: Maps to ExecuteIndirect with a predefined DISPATCH_RAYS signature (raytracing tier 1.1). NVRHI keeps
+        //   the record ranges at the head of the arguments current with the bound shader table; a cached shader table
+        //   (stable address) makes that a one-time write per buffer location. Do not write the head yourself.
+        // - Vulkan: Maps to vkCmdTraceRaysIndirectKHR with the dimensions at offsetBytes + 88.
+        virtual void dispatchRaysIndirect(uint32_t offsetBytes) = 0;
 
         // Launches an opacity micromap (OMM) build kernel.
         // A temporary memory region for the build is suballocated using the scratch buffer manager attached to the

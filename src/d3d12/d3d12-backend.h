@@ -174,6 +174,7 @@ namespace nvrhi::d3d12
         RefCountPtr<ID3D12CommandSignature> drawIndirectSignature;
         RefCountPtr<ID3D12CommandSignature> drawIndexedIndirectSignature;
         RefCountPtr<ID3D12CommandSignature> dispatchIndirectSignature;
+        RefCountPtr<ID3D12CommandSignature> dispatchRaysIndirectSignature; // null below raytracing tier 1.1
         RefCountPtr<ID3D12CommandSignature> dispatchMeshIndirectSignature;
         RefCountPtr<ID3D12QueryHeap> timerQueryHeap;
         RefCountPtr<Buffer> timerQueryResolveBuffer;
@@ -360,6 +361,15 @@ namespace nvrhi::d3d12
         RefCountPtr<ID3D12Fence> lastUseFence;
         uint64_t lastUseFenceValue = 0;
         HANDLE sharedHandle = nullptr;
+
+        // dispatchRaysIndirect: the shader-table record ranges last written at each argument offset of this buffer
+        // (the head of D3D12_DISPATCH_RAYS_DESC), so an unchanged head is not written again.
+        struct RayDispatchHead
+        {
+            uint64_t offset = 0;
+            D3D12_DISPATCH_RAYS_DESC desc = {};
+        };
+        std::vector<RayDispatchHead> rayDispatchHeads;
 
         Buffer(const Context& context, DeviceResources& resources, BufferDesc desc, bool enhancedBarriersSupported)
             : BufferStateExtension(this->desc)
@@ -1086,6 +1096,7 @@ namespace nvrhi::d3d12
 
         void setRayTracingState(const rt::State& state) override;
         void dispatchRays(const rt::DispatchRaysArguments& args) override;
+        void dispatchRaysIndirect(uint32_t offsetBytes) override;
 
         void buildOpacityMicromap(rt::IOpacityMicromap* omm, const rt::OpacityMicromapDesc& desc) override;
         void buildBottomLevelAccelStruct(rt::IAccelStruct* as, const rt::GeometryDesc* pGeometries, size_t numGeometries, rt::AccelStructBuildFlags buildFlags) override;

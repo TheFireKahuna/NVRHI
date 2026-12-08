@@ -2153,7 +2153,8 @@ namespace dxr_clusters
             m_Instance->referencedResources.push_back(pso);
         }
 
-        setComputeBindings(state.bindings, bindingUpdateMask, nullptr, false, pso->globalRootSignature);
+        const bool updateIndirectParams = !m_CurrentRayTracingStateValid || m_CurrentRayTracingState.indirectParams != state.indirectParams;
+        setComputeBindings(state.bindings, bindingUpdateMask, state.indirectParams, updateIndirectParams, pso->globalRootSignature);
 
         unbindShadingRateState();
 
@@ -2184,6 +2185,53 @@ namespace dxr_clusters
         desc.Depth = args.depth;
 
         m_ActiveCommandList->commandList4->DispatchRays(&desc);
+    }
+
+    void CommandList::dispatchRaysIndirect(uint32_t offsetBytes)
+    {
+        updateComputeVolatileBuffers();
+
+        if (!m_CurrentRayTracingStateValid)
+        {
+            m_Context.error("setRayTracingState must be called before dispatchRaysIndirect");
+            return;
+        }
+
+        Buffer* indirectParams = checked_cast<Buffer*>(m_CurrentRayTracingState.indirectParams);
+        if (!indirectParams || !m_Context.dispatchRaysIndirectSignature)
+        {
+            m_Context.error(indirectParams ? "dispatchRaysIndirect needs raytracing tier 1.1"
+                                           : "dispatchRaysIndirect needs rt::State::indirectParams");
+            return;
+        }
+
+        // The arguments are a whole D3D12_DISPATCH_RAYS_DESC; its head (the record ranges) comes from the bound
+        // shader table and is written only when it differs from what this location last received. A cached shader
+        // table keeps its address, so in steady state nothing is written and the dispatch costs what compute's does.
+        static_assert(offsetof(D3D12_DISPATCH_RAYS_DESC, Width) == rt::c_DispatchRaysIndirectDimensionsOffset,
+                      "rt::DispatchRaysIndirectArguments must match D3D12_DISPATCH_RAYS_DESC");
+        const D3D12_DISPATCH_RAYS_DESC& head = getShaderTableState(m_CurrentRayTracingState.shaderTable).dispatchRaysTemplate;
+        Buffer::RayDispatchHead* cached = nullptr;
+        for (auto& h : indirectParams->rayDispatchHeads)
+            if (h.offset == offsetBytes)
+                cached = &h;
+        if (!cached || memcmp(&cached->desc, &head, rt::c_DispatchRaysIndirectDimensionsOffset) != 0)
+        {
+            writeBuffer(indirectParams, &head, rt::c_DispatchRaysIndirectDimensionsOffset, offsetBytes);
+            if (!cached)
+            {
+                indirectParams->rayDispatchHeads.push_back({ offsetBytes, {} });
+                cached = &indirectParams->rayDispatchHeads.back();
+            }
+            memcpy(&cached->desc, &head, sizeof(head));
+        }
+        // Producer passes write the dimensions as a UAV, possibly with the same binding set bound: transition here
+        // rather than only when the indirect buffer changes (no barrier when it is already in this state).
+        if (m_EnableAutomaticBarriers)
+            requireBufferState(indirectParams, ResourceStates::IndirectArgument);
+        commitBarriers();
+
+        m_ActiveCommandList->commandList4->ExecuteIndirect(m_Context.dispatchRaysIndirectSignature, 1, indirectParams->resource, offsetBytes, nullptr, 0);
     }
 
     void CommandList::buildOpacityMicromap([[maybe_unused]] rt::IOpacityMicromap* pOmm, [[maybe_unused]] const rt::OpacityMicromapDesc& desc)

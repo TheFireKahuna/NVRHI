@@ -112,6 +112,17 @@ namespace nvrhi::vulkan
                     setResourceStatesForBindingSet(newBindings[i]);
             }
         }
+        else
+        {
+            // Same binding sets as the previous dispatch or draw: their UAVs still need UAV barriers against it.
+            for (size_t i = 0; i < newBindings.size(); i++)
+            {
+                if (newBindings[i]->getDesc() == nullptr) // Ignore bindless sets
+                    continue;
+                if (checked_cast<BindingSet const*>(newBindings[i])->hasUavBindings)
+                    setResourceStatesForBindingSet(newBindings[i]);
+            }
+        }
     }
 
     void CommandList::insertGraphicsResourceBarriers(const GraphicsState& state)
@@ -188,6 +199,9 @@ namespace nvrhi::vulkan
     void CommandList::insertRayTracingResourceBarriers(const rt::State& state)
     {
         insertResourceBarriersForBindingSets(state.bindings, m_CurrentRayTracingState.bindings);
+
+        if (state.indirectParams)
+            requireBufferState(state.indirectParams, ResourceStates::IndirectArgument);
 
         m_BindingStatesDirty = false;
     }
